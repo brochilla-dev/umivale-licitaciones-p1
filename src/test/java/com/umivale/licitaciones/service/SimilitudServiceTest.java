@@ -132,4 +132,56 @@ void horizonteTemporalIncluyeDesde2024YExcluyeAniosAnteriores() {
     assertFalse(resultados.stream()
             .anyMatch(r -> "EXP-2023".equals(r.getExpediente())));
 }
+
+    @Test
+    void filtroTodosCombinaServiciosYSuministros() {
+        List<ResultadoBusqueda> todos = service.buscarSimilares(
+                "puestos de trabajo", "Todos", muestra
+        );
+        assertTrue(todos.stream().anyMatch(r -> "Servicios".equalsIgnoreCase(r.getTipoContrato())),
+                "Con filtro Todos deben aparecer contratos de Servicios");
+        assertTrue(todos.stream().anyMatch(r -> "Suministros".equalsIgnoreCase(r.getTipoContrato())),
+                "Con filtro Todos deben aparecer contratos de Suministros");
+    }
+
+    @Test
+    void licitacionSinObjetoNoSePuntuaNiLanzaError() {
+        Licitacion sinObjeto = new Licitacion(
+                "EXP-SIN-OBJ", "", "Único", "Servicios", "72611000",
+                "Mutua Ejemplo", "Mutua", 50000.0, 12, "2026-01-10"
+        );
+        List<ResultadoBusqueda> resultados = service.buscarSimilares(
+                "soporte usuarios", "Servicios", List.of(sinObjeto)
+        );
+        assertTrue(resultados.isEmpty(), "Una licitación sin objeto no debe puntuarse");
+    }
+
+    @Test
+    void fechasFormatoEspanyolYSoloAnioRespetanCorteTemporal() {
+        Licitacion fin2023 = new Licitacion(
+                "EXP-ES-2023", "Soporte tecnico CAU", "Único", "Servicios",
+                "72611000", "Mutua Ejemplo", "Mutua", 100000.0, 12, "31/12/2023"
+        );
+        Licitacion inicio2024 = new Licitacion(
+                "EXP-ES-2024", "Soporte tecnico CAU", "Único", "Servicios",
+                "72611000", "Mutua Ejemplo", "Mutua", 100000.0, 12, "01/01/2024"
+        );
+        Licitacion soloAnio2026 = new Licitacion(
+                "EXP-Y-2026", "Soporte tecnico CAU", "Único", "Servicios",
+                "72611000", "Mutua Ejemplo", "Mutua", 100000.0, 12, "2026"
+        );
+
+        List<ResultadoBusqueda> desde2024 = service.buscarSimilares(
+                "soporte cau", "Servicios", List.of(fin2023, inicio2024, soloAnio2026)
+        );
+        assertFalse(desde2024.stream().anyMatch(r -> "EXP-ES-2023".equals(r.getExpediente())));
+        assertTrue(desde2024.stream().anyMatch(r -> "EXP-ES-2024".equals(r.getExpediente())));
+        assertTrue(desde2024.stream().anyMatch(r -> "EXP-Y-2026".equals(r.getExpediente())));
+
+        service.setAnioMinimo(2023);
+        List<ResultadoBusqueda> desde2023 = service.buscarSimilares(
+                "soporte cau", "Servicios", List.of(fin2023, inicio2024)
+        );
+        assertTrue(desde2023.stream().anyMatch(r -> "EXP-ES-2023".equals(r.getExpediente())));
+    }
 }

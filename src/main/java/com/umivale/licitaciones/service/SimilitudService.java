@@ -39,10 +39,13 @@ public class SimilitudService {
      * Grupos de sinónimos del dominio tecnológico para no depender solo de palabras clave exactas.
      */
     private static final List<Set<String>> GRUPOS_SINONIMOS = List.of(
-            Set.of("soporte", "atencion", "usuarios", "usuario", "microinformatico", "microinformatica", "puesto", "puestos", "trabajo", "helpdesk", "cau", "incidencias"),
+            Set.of("soporte", "atencion", "usuarios", "usuario", "microinformatico", "microinformatica", "puesto", "puestos", "trabajo", "helpdesk", "cau", "sau", "incidencias"),
             Set.of("desarrollo", "software", "aplicaciones", "aplicacion", "programacion", "mantenimiento", "evolutivo", "web", "java", "sistemas"),
             Set.of("seguridad", "ciberseguridad", "auditoria", "ens", "iso", "proteccion", "consultoria", "normativo", "cumplimiento", "reglamento"),
             Set.of("ia", "inteligencia", "artificial", "asesoramiento", "gobernanza", "datos"),
+            Set.of("escriba", "asistente", "virtual", "transcripcion", "dictado", "clinica", "medica", "asistencial"),
+            Set.of("interfaz", "ui", "ux", "maquetacion", "html", "css", "diseno", "digital"),
+            Set.of("cuadro", "mando", "power", "bi", "business", "intelligence", "migracion", "analitica"),
             Set.of("nube", "cloud", "alojamiento", "hosting", "infraestructura", "servidores", "cpd", "backup"),
             Set.of("redes", "red", "comunicaciones", "equipos", "informaticos", "hardware")
     );

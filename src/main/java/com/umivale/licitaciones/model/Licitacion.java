@@ -186,14 +186,24 @@ public class Licitacion {
     }
 
     /**
-     * Extrae el año de publicación si la fecha está en formato YYYY-MM-DD; devuelve null si no es válida.
+     * Extrae el año de publicación soportando formatos YYYY-MM-DD, dd/MM/yyyy y YYYY.
+     * Devuelve null si la fecha no está disponible o no tiene un formato reconocible.
      */
     public Integer getAnioPublicacion() {
-        if (esDatoNoDisponible(fechaPublicacion) || fechaPublicacion.length() < 4) {
+        if (esDatoNoDisponible(fechaPublicacion)) {
             return null;
         }
+        String limpia = fechaPublicacion.trim();
         try {
-            return Integer.parseInt(fechaPublicacion.substring(0, 4));
+            // Formato ISO: YYYY-MM-DD o solo año: YYYY
+            if (limpia.matches("^\\d{4}(-\\d{2}-\\d{2})?$")) {
+                return Integer.parseInt(limpia.substring(0, 4));
+            }
+            // Formato español PLACSP: dd/MM/yyyy o dd-MM-yyyy
+            if (limpia.matches("^\\d{2}[/-]\\d{2}[/-]\\d{4}$")) {
+                return Integer.parseInt(limpia.substring(6, 10));
+            }
+            return null;
         } catch (NumberFormatException e) {
             return null;
         }

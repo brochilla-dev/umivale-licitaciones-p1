@@ -20,9 +20,14 @@ import javafx.stage.Stage;
 import java.util.List;
 
 /**
- * Interfaz gráfica de escritorio en JavaFX para el buscador de licitaciones de UMivale (Sprint 1).
+ * Interfaz gráfica de escritorio en JavaFX para el buscador de licitaciones de UMivale (Sprint 2).
  */
 public class MainApp extends Application {
+
+    private static final String ANIO_2024 = "Desde 2024 (defecto)";
+    private static final String ANIO_2023 = "Desde 2023";
+    private static final String ANIO_2022 = "Desde 2022";
+    private static final String ANIO_TODOS = "Todos los años";
 
     private List<Licitacion> baseLicitaciones;
     private final SimilitudService similitudService = new SimilitudService();
@@ -35,7 +40,7 @@ public class MainApp extends Application {
         cargarDatosIniciales();
 
         // Panel superior de búsqueda
-        Label lblTitulo = new Label("Buscador de Licitaciones Comparables · UMivale (Sprint 1)");
+        Label lblTitulo = new Label("Buscador de Licitaciones Comparables · UMivale (Sprint 2)");
         lblTitulo.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
 
         TextField txtConsulta = new TextField();
@@ -46,11 +51,23 @@ public class MainApp extends Application {
         cmbTipoContrato.getItems().addAll("Servicios", "Suministros", "Obras", "Todos");
         cmbTipoContrato.setValue("Servicios");
 
+        ComboBox<String> cmbAnioMinimo = new ComboBox<>();
+        cmbAnioMinimo.getItems().addAll(ANIO_2024, ANIO_2023, ANIO_2022, ANIO_TODOS);
+        cmbAnioMinimo.setValue(ANIO_2024);
+
         Button btnBuscar = new Button("Buscar");
         btnBuscar.setDefaultButton(true);
         btnBuscar.setStyle("-fx-background-color: #005A9C; -fx-text-fill: white; -fx-font-weight: bold;");
 
-        HBox barraBusqueda = new HBox(10, new Label("Servicio:"), txtConsulta, new Label("Tipo:"), cmbTipoContrato, btnBuscar);
+        Button btnLimpiar = new Button("Limpiar");
+
+        HBox barraBusqueda = new HBox(
+                10,
+                new Label("Servicio:"), txtConsulta,
+                new Label("Tipo:"), cmbTipoContrato,
+                new Label("Horizonte:"), cmbAnioMinimo,
+                btnBuscar, btnLimpiar
+        );
         barraBusqueda.setAlignment(Pos.CENTER_LEFT);
 
         VBox panelSuperior = new VBox(10, lblTitulo, barraBusqueda);
@@ -74,27 +91,58 @@ public class MainApp extends Application {
         });
 
         // Barra inferior de estado
-        lblEstado = new Label("Datos cargados: " + baseLicitaciones.size()
-                + " licitaciones disponibles en muestra local (horizonte configurable desde "
-                + similitudService.getAnioMinimo() + ").");
+        lblEstado = new Label(mensajeEstadoInicial());
         lblEstado.setPadding(new Insets(6, 0, 0, 0));
 
         VBox panelInferior = new VBox(6, lblDetalleTitulo, txtDetalle, lblEstado);
         panelInferior.setPadding(new Insets(10, 15, 12, 15));
         panelInferior.setStyle("-fx-background-color: #F9FAFB; -fx-border-color: #D0D7DE; -fx-border-width: 1 0 0 0;");
 
-        // Evento de búsqueda
-        btnBuscar.setOnAction(e -> ejecutarBusqueda(txtConsulta.getText(), cmbTipoContrato.getValue()));
+        // Eventos de búsqueda y limpieza
+        btnBuscar.setOnAction(e -> ejecutarBusqueda(
+                txtConsulta.getText(),
+                cmbTipoContrato.getValue(),
+                cmbAnioMinimo.getValue()
+        ));
+
+        btnLimpiar.setOnAction(e -> {
+            txtConsulta.clear();
+            cmbTipoContrato.setValue("Servicios");
+            cmbAnioMinimo.setValue(ANIO_2024);
+            similitudService.setAnioMinimo(2024);
+            tablaResultados.setItems(FXCollections.observableArrayList());
+            txtDetalle.setText("Selecciona una licitación en la tabla para ver por qué se considera comparable.");
+            lblEstado.setText(mensajeEstadoInicial());
+        });
 
         BorderPane root = new BorderPane();
         root.setTop(panelSuperior);
         root.setCenter(tablaResultados);
         root.setBottom(panelInferior);
 
-        Scene scene = new Scene(root, 1200, 680);
-        stage.setTitle("UMivale · Comparador de Licitaciones (P1 - Sprint 1)");
+        Scene scene = new Scene(root, 1240, 680);
+        stage.setTitle("UMivale · Comparador de Licitaciones (P1 - Sprint 2)");
         stage.setScene(scene);
         stage.show();
+    }
+
+    private String mensajeEstadoInicial() {
+        return "Datos cargados: " + baseLicitaciones.size()
+                + " licitaciones disponibles en muestra local (horizonte configurable desde "
+                + similitudService.getAnioMinimo() + ").";
+    }
+
+    private int resolverAnioMinimo(String seleccionHorizonte) {
+        if (ANIO_2023.equals(seleccionHorizonte)) {
+            return 2023;
+        }
+        if (ANIO_2022.equals(seleccionHorizonte)) {
+            return 2022;
+        }
+        if (ANIO_TODOS.equals(seleccionHorizonte)) {
+            return 0;
+        }
+        return 2024;
     }
 
     private void cargarDatosIniciales() {
@@ -107,7 +155,7 @@ public class MainApp extends Application {
         }
     }
 
-    private void ejecutarBusqueda(String consulta, String tipoContrato) {
+    private void ejecutarBusqueda(String consulta, String tipoContrato, String seleccionHorizonte) {
         if (consulta == null || consulta.trim().isEmpty()) {
             lblEstado.setText("Aviso: Introduce una descripción libre del servicio antes de buscar.");
             tablaResultados.setItems(FXCollections.observableArrayList());
@@ -115,17 +163,23 @@ public class MainApp extends Application {
             return;
         }
 
+        int anioMinimo = resolverAnioMinimo(seleccionHorizonte);
+        similitudService.setAnioMinimo(anioMinimo);
+        String etiquetaHorizonte = (anioMinimo > 0) ? ("desde " + anioMinimo) : "todos los años";
+
         List<ResultadoBusqueda> resultados = similitudService.buscarSimilares(consulta, tipoContrato, baseLicitaciones);
         tablaResultados.setItems(FXCollections.observableArrayList(resultados));
 
         if (resultados.isEmpty()) {
-            lblEstado.setText("No se encontraron licitaciones similares para '" + consulta + "' con tipo '" + tipoContrato + "'.");
+            lblEstado.setText("No se encontraron licitaciones similares para '" + consulta
+                    + "' · Tipo: " + tipoContrato + " · Horizonte: " + etiquetaHorizonte + ".");
             txtDetalle.setText("Sin coincidencias relevantes para esta búsqueda.");
         } else {
             long relevantes = resultados.stream().filter(ResultadoBusqueda::isRelevante).count();
             long menosParecidas = resultados.size() - relevantes;
             lblEstado.setText("Encontradas " + resultados.size() + " licitaciones (" + relevantes
-                    + " relevantes, " + menosParecidas + " menos parecidas) · Tipo: " + tipoContrato + ".");
+                    + " relevantes, " + menosParecidas + " menos parecidas) · Tipo: " + tipoContrato
+                    + " · Horizonte: " + etiquetaHorizonte + ".");
             tablaResultados.getSelectionModel().selectFirst();
         }
     }

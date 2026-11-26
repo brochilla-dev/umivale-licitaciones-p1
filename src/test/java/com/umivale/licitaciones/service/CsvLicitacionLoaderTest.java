@@ -16,7 +16,7 @@ class CsvLicitacionLoaderTest {
         List<Licitacion> licitaciones = loader.cargarDesdeRecurso("/data/mock.csv");
 
         assertFalse(licitaciones.isEmpty(), "La muestra local debe contener licitaciones");
-        assertEquals(16, licitaciones.size(), "Debe cargar las 16 filas de muestra (incluyendo lotes)");
+        assertEquals(20, licitaciones.size(), "Debe cargar las 20 filas de muestra (incluyendo lotes y casos frontera)");
 
         // Caso con datos faltantes (EXP-2026-003 no tiene organismo ni duración)
         Licitacion sinDatos = licitaciones.stream()
@@ -33,6 +33,20 @@ class CsvLicitacionLoaderTest {
                 .filter(l -> "EXP-2026-001".equals(l.getExpediente()))
                 .count();
         assertEquals(2, lotesExp1, "Los lotes de una licitación deben cargarse como unidades independientes");
+
+        // Caso de fecha formato español dd/MM/yyyy (PLACSP real)
+        Licitacion placsp = licitaciones.stream()
+                .filter(l -> "SER-26-0171-MIC".equals(l.getExpediente()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2026, placsp.getAnioPublicacion());
+
+        // Caso con objeto vacío
+        Licitacion sinObjeto = licitaciones.stream()
+                .filter(l -> "EXP-2026-014".equals(l.getExpediente()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(Licitacion.DATO_NO_DISPONIBLE, sinObjeto.getObjeto());
     }
 
     @Test
