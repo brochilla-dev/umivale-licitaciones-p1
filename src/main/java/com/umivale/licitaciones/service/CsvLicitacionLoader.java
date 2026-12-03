@@ -11,7 +11,7 @@ import java.util.List;
 
 /**
  * Carga licitaciones de muestra desde un archivo CSV incluido en resources.
- * Soporta tanto el formato completo de 10 columnas como el formato simplificado de 6 columnas.
+ * Soporta formato de 6 columnas, 10 columnas y 12 columnas (con Valor Estimado y enlace PLACSP).
  */
 public class CsvLicitacionLoader {
 
@@ -38,7 +38,26 @@ public class CsvLicitacionLoader {
 
                 String[] columnas = linea.split(";", -1);
 
-                if (columnas.length >= 10) {
+                if (columnas.length >= 12) {
+                    String expediente = limpiarDato(columnas, 0);
+                    String objeto = limpiarDato(columnas, 1);
+                    String lote = limpiarDato(columnas, 2);
+                    String tipoContrato = limpiarDato(columnas, 3);
+                    String cpv = limpiarDato(columnas, 4);
+                    String organismo = limpiarDato(columnas, 5);
+                    String tipoOrganismo = limpiarDato(columnas, 6);
+                    Double importe = Licitacion.parsearDouble(obtenerCrudo(columnas, 7));
+                    Integer duracionMeses = Licitacion.parsearEntero(obtenerCrudo(columnas, 8));
+                    String fechaPublicacion = limpiarDato(columnas, 9);
+                    Double valorEstimado = Licitacion.parsearDouble(obtenerCrudo(columnas, 10));
+                    String enlacePlacsp = limpiarDato(columnas, 11);
+
+                    licitaciones.add(new Licitacion(
+                            expediente, objeto, lote, tipoContrato, cpv,
+                            organismo, tipoOrganismo, importe, valorEstimado,
+                            duracionMeses, fechaPublicacion, enlacePlacsp
+                    ));
+                } else if (columnas.length >= 10) {
                     String expediente = limpiarDato(columnas, 0);
                     String objeto = limpiarDato(columnas, 1);
                     String lote = limpiarDato(columnas, 2);

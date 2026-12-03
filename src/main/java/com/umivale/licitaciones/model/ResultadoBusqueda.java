@@ -84,11 +84,19 @@ public class ResultadoBusqueda {
         return licitacion.getImporteFormateado();
     }
 
+    public String getValorEstimadoFormateado() {
+        return licitacion.getValorEstimadoFormateado();
+    }
+
     public String getDuracionFormateada() {
         return licitacion.getDuracionFormateada();
     }
 
     public String getFechaPublicacion() {
         return licitacion.getFechaPublicacion();
+    }
+
+    public String getEnlacePlacsp() {
+        return licitacion.getEnlacePlacsp();
     }
 }

@@ -19,11 +19,44 @@ public class Licitacion {
     private final String organismo;
     private final String tipoOrganismo;
     private final Double importe;
+    private final Double valorEstimado;
     private final Integer duracionMeses;
     private final String fechaPublicacion;
+    private final String enlacePlacsp;
 
     /**
-     * Constructor completo con todos los atributos relevantes para la comparación.
+     * Constructor completo (v1.3): distingue importe/PBL de Valor Estimado (VE) y guarda enlace PLACSP.
+     * Nunca sustituye VE por PBL cuando VE no está informado.
+     */
+    public Licitacion(
+            String expediente,
+            String objeto,
+            String lote,
+            String tipoContrato,
+            String cpv,
+            String organismo,
+            String tipoOrganismo,
+            Double importe,
+            Double valorEstimado,
+            Integer duracionMeses,
+            String fechaPublicacion,
+            String enlacePlacsp) {
+        this.expediente = normalizarTexto(expediente);
+        this.objeto = normalizarTexto(objeto);
+        this.lote = normalizarLote(lote);
+        this.tipoContrato = normalizarTexto(tipoContrato);
+        this.cpv = normalizarTexto(cpv);
+        this.organismo = normalizarTexto(organismo);
+        this.tipoOrganismo = normalizarTexto(tipoOrganismo);
+        this.importe = (importe != null && importe > 0) ? importe : null;
+        this.valorEstimado = (valorEstimado != null && valorEstimado > 0) ? valorEstimado : null;
+        this.duracionMeses = (duracionMeses != null && duracionMeses > 0) ? duracionMeses : null;
+        this.fechaPublicacion = normalizarTexto(fechaPublicacion);
+        this.enlacePlacsp = normalizarTexto(enlacePlacsp);
+    }
+
+    /**
+     * Constructor de 10 campos (compatible con formato CSV anterior; deja VE y enlace como no disponibles).
      */
     public Licitacion(
             String expediente,
@@ -36,16 +69,10 @@ public class Licitacion {
             Double importe,
             Integer duracionMeses,
             String fechaPublicacion) {
-        this.expediente = normalizarTexto(expediente);
-        this.objeto = normalizarTexto(objeto);
-        this.lote = normalizarLote(lote);
-        this.tipoContrato = normalizarTexto(tipoContrato);
-        this.cpv = normalizarTexto(cpv);
-        this.organismo = normalizarTexto(organismo);
-        this.tipoOrganismo = normalizarTexto(tipoOrganismo);
-        this.importe = (importe != null && importe > 0) ? importe : null;
-        this.duracionMeses = (duracionMeses != null && duracionMeses > 0) ? duracionMeses : null;
-        this.fechaPublicacion = normalizarTexto(fechaPublicacion);
+        this(
+                expediente, objeto, lote, tipoContrato, cpv, organismo, tipoOrganismo,
+                importe, null, duracionMeses, fechaPublicacion, DATO_NO_DISPONIBLE
+        );
     }
 
     /**
@@ -68,23 +95,21 @@ public class Licitacion {
                 DATO_NO_DISPONIBLE,
                 parsearDouble(presupuesto),
                 null,
-                fechaLimite
+                null,
+                fechaLimite,
+                DATO_NO_DISPONIBLE
         );
     }
 
     private static String normalizarTexto(String valor) {
-        if (valor == null || valor.trim().isEmpty()
-                || valor.trim().equalsIgnoreCase("No disponible")
-                || valor.trim().equalsIgnoreCase(DATO_NO_DISPONIBLE)) {
+        if (esDatoNoDisponible(valor)) {
             return DATO_NO_DISPONIBLE;
         }
         return valor.trim();
     }
 
     private static String normalizarLote(String valor) {
-        if (valor == null || valor.trim().isEmpty()
-                || valor.trim().equalsIgnoreCase("No disponible")
-                || valor.trim().equalsIgnoreCase(DATO_NO_DISPONIBLE)) {
+        if (esDatoNoDisponible(valor)) {
             return "Único";
         }
         return valor.trim();
@@ -95,9 +120,7 @@ public class Licitacion {
             return null;
         }
         String limpio = texto.trim().replace("€", "").replace(" ", "");
-        if (limpio.isEmpty()
-                || limpio.equalsIgnoreCase("No disponible")
-                || limpio.equalsIgnoreCase(DATO_NO_DISPONIBLE)) {
+        if (esDatoNoDisponible(limpio)) {
             return null;
         }
         try {
@@ -113,9 +136,7 @@ public class Licitacion {
             return null;
         }
         String limpio = texto.trim();
-        if (limpio.isEmpty()
-                || limpio.equalsIgnoreCase("No disponible")
-                || limpio.equalsIgnoreCase(DATO_NO_DISPONIBLE)) {
+        if (esDatoNoDisponible(limpio)) {
             return null;
         }
         try {
@@ -162,6 +183,13 @@ public class Licitacion {
         return importe;
     }
 
+    /**
+     * Valor Estimado (VE) sin IVA. Devuelve null si no consta (nunca se sustituye por PBL).
+     */
+    public Double getValorEstimado() {
+        return valorEstimado;
+    }
+
     public Integer getDuracionMeses() {
         return duracionMeses;
     }
@@ -170,12 +198,24 @@ public class Licitacion {
         return fechaPublicacion;
     }
 
+    public String getEnlacePlacsp() {
+        return enlacePlacsp;
+    }
+
     public String getImporteFormateado() {
-        if (importe == null) {
+        return formatearMoneda(importe);
+    }
+
+    public String getValorEstimadoFormateado() {
+        return formatearMoneda(valorEstimado);
+    }
+
+    private static String formatearMoneda(Double cantidad) {
+        if (cantidad == null) {
             return DATO_NO_DISPONIBLE;
         }
         NumberFormat formato = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-ES"));
-        return formato.format(importe);
+        return formato.format(cantidad);
     }
 
     public String getDuracionFormateada() {
@@ -215,6 +255,7 @@ public class Licitacion {
     public int contarCamposCompletos() {
         int completos = 0;
         if (importe != null) completos++;
+        if (valorEstimado != null) completos++;
         if (duracionMeses != null) completos++;
         if (!esDatoNoDisponible(cpv)) completos++;
         if (!esDatoNoDisponible(organismo)) completos++;
@@ -223,17 +264,22 @@ public class Licitacion {
     }
 
     public boolean tieneDatosFaltantes() {
-        return importe == null
+        return (importe == null && valorEstimado == null)
                 || duracionMeses == null
                 || esDatoNoDisponible(cpv)
                 || esDatoNoDisponible(organismo);
     }
 
     public static boolean esDatoNoDisponible(String valor) {
-        return valor == null
-                || valor.trim().isEmpty()
-                || valor.equalsIgnoreCase(DATO_NO_DISPONIBLE)
-                || valor.equalsIgnoreCase("No disponible");
+        if (valor == null) {
+            return true;
+        }
+        String limpio = valor.trim();
+        return limpio.isEmpty()
+                || limpio.equals("—")
+                || limpio.equals("-")
+                || limpio.equalsIgnoreCase(DATO_NO_DISPONIBLE)
+                || limpio.equalsIgnoreCase("No disponible");
     }
 
     @Override

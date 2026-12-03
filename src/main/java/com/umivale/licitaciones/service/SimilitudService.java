@@ -9,13 +9,15 @@ import java.util.*;
 /**
  * Motor de cálculo de similitud entre una descripción libre de necesidad y una lista de licitaciones.
  *
- * Implementa las reglas acordadas con UMivale:
+ * Implementa las reglas acordadas con UMivale (adaptado a v1.3):
  * - El tipo de contrato es un filtro obligatorio (si no se elige "Todos").
  * - Horizonte temporal configurable (por defecto desde enero de 2024).
- * - Pesos orientativos configurables (objeto ~50%, CPV ~15%, organismo ~10%, antigüedad/duración ~10%, importe ~15%).
+ * - Pesos orientativos configurables (objeto ~50%, CPV ~15%, importe VE ~15%, organismo ~10%, antigüedad ~10%).
+ * - CPV orientativo: nunca excluye ni penaliza por estar fuera de familia 72 (admite múltiples CPV).
+ * - Valor Estimado (VE) opcional: se compara solo con VE (nunca se sustituye VE por PBL).
+ *   Rango comparable: entre 1/3 y 3x; desviaciones >= 10x se marcan como fuera de orden de magnitud.
  * - Nunca se inventan datos faltantes: solo se puntúa con lo disponible y, a igual similitud,
  *   las licitaciones con datos completos aparecen antes que las incompletas.
- * - Distingue resultados relevantes de resultados "menos parecidos".
  */
 public class SimilitudService {
 
@@ -75,9 +77,21 @@ public class SimilitudService {
     }
 
     /**
-     * Busca y ordena licitaciones comparables para una consulta de texto libre.
+     * Busca y ordena licitaciones comparables para una consulta de texto libre (sin VE ni CPV de referencia).
      */
     public List<ResultadoBusqueda> buscarSimilares(String consulta, String tipoContrato, List<Licitacion> licitaciones) {
+        return buscarSimilares(consulta, tipoContrato, null, null, licitaciones);
+    }
+
+    /**
+     * Busca y ordena licitaciones comparables admitiendo Valor Estimado (VE) y CPV de referencia opcionales.
+     */
+    public List<ResultadoBusqueda> buscarSimilares(
+            String consulta,
+            String tipoContrato,
+            Double valorEstimadoReferencia,
+            String cpvReferencia,
+            List<Licitacion> licitaciones) {
         if (consulta == null || consulta.isBlank() || licitaciones == null || licitaciones.isEmpty()) {
             return List.of();
         }
@@ -86,6 +100,13 @@ public class SimilitudService {
         if (tokensConsulta.isEmpty()) {
             return List.of();
         }
+
+        Double veRefValido = (valorEstimadoReferencia != null && valorEstimadoReferencia > 0)
+                ? valorEstimadoReferencia
+                : null;
+        String cpvRefLimpio = (!Licitacion.esDatoNoDisponible(cpvReferencia))
+                ? cpvReferencia.trim()
+                : null;
 
         List<ResultadoBusqueda> resultados = new ArrayList<>();
 
@@ -108,7 +129,7 @@ public class SimilitudService {
                 continue;
             }
 
-            ResultadoBusqueda resultado = evaluarLicitacion(tokensConsulta, lic);
+            ResultadoBusqueda resultado = evaluarLicitacion(tokensConsulta, veRefValido, cpvRefLimpio, lic);
             if (resultado.getPuntuacionSimilitud() > 0.0) {
                 resultados.add(resultado);
             }
@@ -123,7 +144,11 @@ public class SimilitudService {
         return resultados;
     }
 
-    private ResultadoBusqueda evaluarLicitacion(Set<String> tokensConsulta, Licitacion lic) {
+    private ResultadoBusqueda evaluarLicitacion(
+            Set<String> tokensConsulta,
+            Double veRef,
+            String cpvRef,
+            Licitacion lic) {
         Set<String> tokensObjeto = tokenizar(lic.getObjeto());
 
         // Criterio 1: Objeto y alcance (coincidencia exacta + sinónimos del dominio)
@@ -149,16 +174,48 @@ public class SimilitudService {
         double sumaPonderada = scoreObjeto * pesoObjeto;
         double pesoAplicado = pesoObjeto;
 
-        // Criterio 2: CPV (orientativo; familia 72 corresponde a servicios TI priorizados por UMivale)
-        double scoreCpv = 0.0;
+        // Criterio 2: CPV orientativo (NUNCA penaliza ni excluye por estar fuera de familia 72)
+        double scoreCpv = -1.0;
         boolean tieneCpv = !Licitacion.esDatoNoDisponible(lic.getCpv());
-        if (tieneCpv) {
-            scoreCpv = lic.getCpv().startsWith("72") ? 1.0 : 0.35;
+        if (tieneCpv && cpvRef != null) {
+            scoreCpv = evaluarSimilitudCpv(cpvRef, lic.getCpv());
             sumaPonderada += scoreCpv * pesoCpv;
             pesoAplicado += pesoCpv;
         }
 
-        // Criterio 3: Tipo de organismo (prioridad a mutuas, sanitario y Seguridad Social, sin excluir otros)
+        // Criterio 3: Valor Estimado (VE) opcional (NUNCA se sustituye VE por PBL)
+        Double veLic = lic.getValorEstimado();
+        boolean fueraDeOrdenMagnitud = false;
+        String notaTamano = null;
+        if (veRef != null && veLic != null) {
+            double ratio = Math.max(veLic, veRef) / Math.min(veLic, veRef);
+            double scoreImporte;
+            if (ratio <= 3.0) {
+                // Rango comparable de UMivale: entre un tercio y el triple del VE de referencia
+                scoreImporte = 1.0 - 0.15 * ((ratio - 1.0) / 2.0);
+                notaTamano = String.format(Locale.forLanguageTag("es-ES"), "VE en rango comparable (%.1fx).", ratio);
+            } else if (ratio <= 5.0) {
+                scoreImporte = 0.45;
+                notaTamano = String.format(Locale.forLanguageTag("es-ES"), "VE algo alejado (%.1fx).", ratio);
+            } else if (ratio < 10.0) {
+                scoreImporte = 0.15;
+                notaTamano = String.format(Locale.forLanguageTag("es-ES"), "VE muy alejado (%.1fx).", ratio);
+            } else {
+                // Regla UMivale v1.3: >= 10x mayor o menor es trampa por tamaño
+                scoreImporte = 0.0;
+                fueraDeOrdenMagnitud = true;
+                String direccion = (veLic < veRef) ? "menor" : "mayor";
+                notaTamano = String.format(Locale.forLanguageTag("es-ES"),
+                        "Aviso tamaño: VE unas %.0f veces %s que la referencia (fuera de orden de magnitud).",
+                        ratio, direccion);
+            }
+            sumaPonderada += scoreImporte * pesoImporte;
+            pesoAplicado += pesoImporte;
+        } else if (veRef != null) {
+            notaTamano = "VE no disponible en la licitación (no se sustituye por PBL).";
+        }
+
+        // Criterio 4: Tipo de organismo (prioridad a mutuas, sanitario y Seguridad Social, sin excluir otros)
         double scoreOrganismo = 0.0;
         boolean tieneOrganismo = !Licitacion.esDatoNoDisponible(lic.getTipoOrganismo())
                 || !Licitacion.esDatoNoDisponible(lic.getOrganismo());
@@ -168,7 +225,7 @@ public class SimilitudService {
             pesoAplicado += pesoOrganismo;
         }
 
-        // Criterio 4: Antigüedad / vigencia (contratos más recientes puntúan mejor)
+        // Criterio 5: Antigüedad / vigencia (contratos más recientes puntúan mejor)
         Integer anio = lic.getAnioPublicacion();
         if (anio != null) {
             double scoreAnio = (anio >= 2026) ? 1.0 : (anio == 2025 ? 0.85 : 0.70);
@@ -176,29 +233,67 @@ public class SimilitudService {
             pesoAplicado += pesoAntiguedad;
         }
 
-        // Nota: el criterio de importe (pesoImporte) no se inventa cuando la consulta libre no incluye importe de referencia.
-        // Solo se normaliza sobre los criterios efectivamente evaluables.
         double puntuacionFinal = (pesoAplicado > 0) ? (sumaPonderada / pesoAplicado) * 100.0 : 0.0;
+        if (fueraDeOrdenMagnitud) {
+            puntuacionFinal *= 0.45;
+        }
         puntuacionFinal = Math.round(puntuacionFinal * 10.0) / 10.0;
 
-        boolean esRelevante = puntuacionFinal >= umbralRelevancia && scoreObjeto >= 0.25;
+        boolean esRelevante = !fueraDeOrdenMagnitud
+                && puntuacionFinal >= umbralRelevancia
+                && scoreObjeto >= 0.25;
+
         String explicacion = construirExplicacion(
                 lic, scoreObjeto, coincidenciasExactas, coincidenciasSemanticas,
-                tieneCpv, scoreCpv, scoreOrganismo, esRelevante
+                tieneCpv, scoreCpv, scoreOrganismo, notaTamano, esRelevante
         );
 
         return new ResultadoBusqueda(lic, puntuacionFinal, esRelevante, explicacion);
     }
 
+    /**
+     * Evalúa coincidencia orientativa de CPV admitiendo varios CPV separados por coma.
+     * Nunca devuelve 0 ni excluye relevantes con CPV distinto o mal elegido.
+     */
+    private double evaluarSimilitudCpv(String cpvRef, String cpvLic) {
+        String refDigitos = cpvRef.replaceAll("[^0-9]", "");
+        if (refDigitos.length() < 2) {
+            return 0.5;
+        }
+        double mejor = 0.5; // Base neutral orientativa: no castiga CPV distinto/mal elegido
+        for (String parte : cpvLic.split("[,;/\\s]+")) {
+            String digitos = parte.replaceAll("[^0-9]", "");
+            if (digitos.length() < 2) {
+                continue;
+            }
+            if (digitos.equals(refDigitos)) {
+                return 1.0;
+            }
+            if (digitos.length() >= 4 && refDigitos.length() >= 4
+                    && digitos.substring(0, 4).equals(refDigitos.substring(0, 4))) {
+                mejor = Math.max(mejor, 0.85);
+            } else if (digitos.substring(0, 2).equals(refDigitos.substring(0, 2))) {
+                mejor = Math.max(mejor, 0.70);
+            }
+        }
+        return mejor;
+    }
+
     private double evaluarAfinidadOrganismo(Licitacion lic) {
         String combinado = normalizar(lic.getTipoOrganismo() + " " + lic.getOrganismo());
-        if (combinado.contains("mutua") || combinado.contains("umivale") || combinado.contains("seguridad social")) {
+        if (combinado.contains("mutua") || combinado.contains("umivale")
+                || combinado.contains("fremap") || combinado.contains("egarsat")
+                || combinado.contains("maz") || combinado.contains("ibermutua")
+                || combinado.contains("muface") || combinado.contains("seguridad social")) {
             return 1.0;
         }
         if (combinado.contains("sanitari") || combinado.contains("salud") || combinado.contains("hospital")) {
             return 0.9;
         }
-        if (combinado.contains("administracion") || combinado.contains("ministerio") || combinado.contains("generalitat") || combinado.contains("junta")) {
+        if (combinado.contains("administracion") || combinado.contains("ministerio")
+                || combinado.contains("generalitat") || combinado.contains("junta")
+                || combinado.contains("diputacion") || combinado.contains("consejo")
+                || combinado.contains("confederacion") || combinado.contains("gerencia")) {
             return 0.65;
         }
         return 0.45;
@@ -212,6 +307,7 @@ public class SimilitudService {
             boolean tieneCpv,
             double scoreCpv,
             double scoreOrganismo,
+            String notaTamano,
             boolean esRelevante) {
 
         StringBuilder sb = new StringBuilder();
@@ -231,12 +327,18 @@ public class SimilitudService {
 
         if (tieneCpv) {
             sb.append("CPV ").append(lic.getCpv());
-            if (scoreCpv >= 1.0) {
-                sb.append(" (servicios TI prioritarios)");
+            if (scoreCpv >= 0.85) {
+                sb.append(" (coincide con CPV de referencia)");
+            } else {
+                sb.append(" (orientativo, sin penalización)");
             }
             sb.append(". ");
         } else {
             sb.append("CPV no disponible. ");
+        }
+
+        if (notaTamano != null) {
+            sb.append(notaTamano).append(" ");
         }
 
         if (scoreOrganismo >= 0.9) {

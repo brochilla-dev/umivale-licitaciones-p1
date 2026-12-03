@@ -47,6 +47,10 @@ public class MainApp extends Application {
         txtConsulta.setPromptText("Describe el servicio (ej. soporte a usuarios y puestos de trabajo)...");
         HBox.setHgrow(txtConsulta, Priority.ALWAYS);
 
+        TextField txtVeRef = new TextField();
+        txtVeRef.setPromptText("VE ref. € (opc.)");
+        txtVeRef.setPrefWidth(130);
+
         ComboBox<String> cmbTipoContrato = new ComboBox<>();
         cmbTipoContrato.getItems().addAll("Servicios", "Suministros", "Obras", "Todos");
         cmbTipoContrato.setValue("Servicios");
@@ -64,6 +68,7 @@ public class MainApp extends Application {
         HBox barraBusqueda = new HBox(
                 10,
                 new Label("Servicio:"), txtConsulta,
+                new Label("VE (€):"), txtVeRef,
                 new Label("Tipo:"), cmbTipoContrato,
                 new Label("Horizonte:"), cmbAnioMinimo,
                 btnBuscar, btnLimpiar
@@ -84,7 +89,7 @@ public class MainApp extends Application {
         txtDetalle = new TextArea("Selecciona una licitación en la tabla para ver por qué se considera comparable.");
         txtDetalle.setEditable(false);
         txtDetalle.setWrapText(true);
-        txtDetalle.setPrefRowCount(4);
+        txtDetalle.setPrefRowCount(5);
 
         tablaResultados.getSelectionModel().selectedItemProperty().addListener((obs, anterior, seleccionado) -> {
             mostrarDetalle(seleccionado);
@@ -101,12 +106,14 @@ public class MainApp extends Application {
         // Eventos de búsqueda y limpieza
         btnBuscar.setOnAction(e -> ejecutarBusqueda(
                 txtConsulta.getText(),
+                txtVeRef.getText(),
                 cmbTipoContrato.getValue(),
                 cmbAnioMinimo.getValue()
         ));
 
         btnLimpiar.setOnAction(e -> {
             txtConsulta.clear();
+            txtVeRef.clear();
             cmbTipoContrato.setValue("Servicios");
             cmbAnioMinimo.setValue(ANIO_2024);
             similitudService.setAnioMinimo(2024);
@@ -120,7 +127,7 @@ public class MainApp extends Application {
         root.setCenter(tablaResultados);
         root.setBottom(panelInferior);
 
-        Scene scene = new Scene(root, 1240, 680);
+        Scene scene = new Scene(root, 1280, 700);
         stage.setTitle("UMivale · Comparador de Licitaciones (P1 - Sprint 2)");
         stage.setScene(scene);
         stage.show();
@@ -155,7 +162,7 @@ public class MainApp extends Application {
         }
     }
 
-    private void ejecutarBusqueda(String consulta, String tipoContrato, String seleccionHorizonte) {
+    private void ejecutarBusqueda(String consulta, String veRefTexto, String tipoContrato, String seleccionHorizonte) {
         if (consulta == null || consulta.trim().isEmpty()) {
             lblEstado.setText("Aviso: Introduce una descripción libre del servicio antes de buscar.");
             tablaResultados.setItems(FXCollections.observableArrayList());
@@ -163,23 +170,35 @@ public class MainApp extends Application {
             return;
         }
 
+        Double veRef = Licitacion.parsearDouble(veRefTexto);
+        if (veRefTexto != null && !veRefTexto.trim().isEmpty() && veRef == null) {
+            lblEstado.setText("Aviso: El Valor Estimado (VE) debe ser un número positivo (ej. 150000).");
+            return;
+        }
+
         int anioMinimo = resolverAnioMinimo(seleccionHorizonte);
         similitudService.setAnioMinimo(anioMinimo);
         String etiquetaHorizonte = (anioMinimo > 0) ? ("desde " + anioMinimo) : "todos los años";
+        String etiquetaVe = (veRef != null) ? (" · VE ref.: " + String.format("%.0f €", veRef)) : "";
 
-        List<ResultadoBusqueda> resultados = similitudService.buscarSimilares(consulta, tipoContrato, baseLicitaciones);
+        List<ResultadoBusqueda> resultados = similitudService.buscarSimilares(
+                consulta, tipoContrato, veRef, null, baseLicitaciones
+        );
         tablaResultados.setItems(FXCollections.observableArrayList(resultados));
 
         if (resultados.isEmpty()) {
             lblEstado.setText("No se encontraron licitaciones similares para '" + consulta
-                    + "' · Tipo: " + tipoContrato + " · Horizonte: " + etiquetaHorizonte + ".");
+                    + "' · Tipo: " + tipoContrato + " · Horizonte: " + etiquetaHorizonte + etiquetaVe + ".");
             txtDetalle.setText("Sin coincidencias relevantes para esta búsqueda.");
         } else {
             long relevantes = resultados.stream().filter(ResultadoBusqueda::isRelevante).count();
             long menosParecidas = resultados.size() - relevantes;
+            String avisoTodos = "Todos".equalsIgnoreCase(tipoContrato)
+                    ? " (Aviso: 'Todos' muestra distintos tipos sin afirmar comparabilidad entre ellos)"
+                    : "";
             lblEstado.setText("Encontradas " + resultados.size() + " licitaciones (" + relevantes
                     + " relevantes, " + menosParecidas + " menos parecidas) · Tipo: " + tipoContrato
-                    + " · Horizonte: " + etiquetaHorizonte + ".");
+                    + " · Horizonte: " + etiquetaHorizonte + etiquetaVe + "." + avisoTodos);
             tablaResultados.getSelectionModel().selectFirst();
         }
     }
@@ -192,7 +211,8 @@ public class MainApp extends Application {
         String detalle = String.format(
                 "Expediente: %s (%s) | Tipo: %s | Organismo: %s (%s)%n"
                         + "Objeto: %s%n"
-                        + "CPV: %s | Importe: %s | Duración: %s | Fecha: %s%n"
+                        + "CPV: %s | PBL: %s | VE: %s | Duración: %s | Fecha: %s%n"
+                        + "PLACSP: %s%n"
                         + "Similitud (%s): %s",
                 resultado.getExpediente(),
                 resultado.getLote(),
@@ -202,8 +222,10 @@ public class MainApp extends Application {
                 resultado.getObjeto(),
                 resultado.getCpv(),
                 resultado.getImporteFormateado(),
+                resultado.getValorEstimadoFormateado(),
                 resultado.getDuracionFormateada(),
                 resultado.getFechaPublicacion(),
+                resultado.getEnlacePlacsp(),
                 resultado.getSimilitudFormateada(),
                 resultado.getExplicacion()
         );
@@ -216,23 +238,23 @@ public class MainApp extends Application {
 
         TableColumn<ResultadoBusqueda, String> colSim = new TableColumn<>("Similitud");
         colSim.setCellValueFactory(new PropertyValueFactory<>("similitudFormateada"));
-        colSim.setPrefWidth(80);
+        colSim.setPrefWidth(75);
 
         TableColumn<ResultadoBusqueda, String> colRel = new TableColumn<>("Relevancia");
         colRel.setCellValueFactory(new PropertyValueFactory<>("etiquetaRelevancia"));
-        colRel.setPrefWidth(105);
+        colRel.setPrefWidth(100);
 
         TableColumn<ResultadoBusqueda, String> colObjeto = new TableColumn<>("Objeto del contrato");
         colObjeto.setCellValueFactory(new PropertyValueFactory<>("objeto"));
-        colObjeto.setPrefWidth(310);
+        colObjeto.setPrefWidth(290);
 
         TableColumn<ResultadoBusqueda, String> colLote = new TableColumn<>("Lote");
         colLote.setCellValueFactory(new PropertyValueFactory<>("lote"));
-        colLote.setPrefWidth(65);
+        colLote.setPrefWidth(60);
 
         TableColumn<ResultadoBusqueda, String> colTipo = new TableColumn<>("Tipo");
         colTipo.setCellValueFactory(new PropertyValueFactory<>("tipoContrato"));
-        colTipo.setPrefWidth(80);
+        colTipo.setPrefWidth(75);
 
         TableColumn<ResultadoBusqueda, String> colCpv = new TableColumn<>("CPV");
         colCpv.setCellValueFactory(new PropertyValueFactory<>("cpv"));
@@ -240,27 +262,31 @@ public class MainApp extends Application {
 
         TableColumn<ResultadoBusqueda, String> colOrg = new TableColumn<>("Organismo");
         colOrg.setCellValueFactory(new PropertyValueFactory<>("organismo"));
-        colOrg.setPrefWidth(185);
+        colOrg.setPrefWidth(175);
 
-        TableColumn<ResultadoBusqueda, String> colImporte = new TableColumn<>("Importe");
+        TableColumn<ResultadoBusqueda, String> colImporte = new TableColumn<>("PBL");
         colImporte.setCellValueFactory(new PropertyValueFactory<>("importeFormateado"));
-        colImporte.setPrefWidth(115);
+        colImporte.setPrefWidth(105);
+
+        TableColumn<ResultadoBusqueda, String> colVe = new TableColumn<>("VE");
+        colVe.setCellValueFactory(new PropertyValueFactory<>("valorEstimadoFormateado"));
+        colVe.setPrefWidth(105);
 
         TableColumn<ResultadoBusqueda, String> colDuracion = new TableColumn<>("Duración");
         colDuracion.setCellValueFactory(new PropertyValueFactory<>("duracionFormateada"));
-        colDuracion.setPrefWidth(95);
+        colDuracion.setPrefWidth(85);
 
         TableColumn<ResultadoBusqueda, String> colFecha = new TableColumn<>("Fecha");
         colFecha.setCellValueFactory(new PropertyValueFactory<>("fechaPublicacion"));
-        colFecha.setPrefWidth(90);
+        colFecha.setPrefWidth(85);
 
         tabla.getColumns().addAll(List.of(
-                colSim, colRel, colObjeto, colLote, colTipo, colCpv, colOrg, colImporte, colDuracion, colFecha
+                colSim, colRel, colObjeto, colLote, colTipo, colCpv, colOrg, colImporte, colVe, colDuracion, colFecha
         ));
         return tabla;
     }
 
     public static void main(String[] args) {
-    launch(args);
-}
+        launch(args);
+    }
 }
