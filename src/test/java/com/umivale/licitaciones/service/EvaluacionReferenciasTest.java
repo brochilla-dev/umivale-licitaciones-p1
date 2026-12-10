@@ -190,7 +190,10 @@ class EvaluacionReferenciasTest {
         int totalCasos = 0;
         int totalEsperadosRelevantes = 0;
         int totalAciertosTop10 = 0;
+        int totalTrampasEsperadas = 0;
+        int totalTrampasEnRelevantes = 0;
 
+        System.out.println("Fuente | Caso | Esperado | Obtenido | Decisión");
         for (Escenario esc : escenarios) {
             totalCasos += esc.casos().size();
             Map<String, CasoEvaluado> porExpediente = esc.casos().stream()
@@ -200,9 +203,12 @@ class EvaluacionReferenciasTest {
             List<ResultadoBusqueda> resultados = service.buscarSimilares(
                     esc.consulta(), "Servicios", esc.veRef(), esc.cpvRef(), entrada
             );
+            Map<String, ResultadoBusqueda> resultadoPorExp = resultados.stream()
+                    .collect(Collectors.toMap(ResultadoBusqueda::getExpediente, r -> r));
             List<ResultadoBusqueda> top10 = resultados.stream().limit(10).toList();
 
             long esperados = esc.casos().stream().filter(c -> !"✗".equals(c.gradoEsperado())).count();
+            long trampasEscenario = esc.casos().size() - esperados;
             long aciertos = top10.stream()
                     .map(r -> porExpediente.get(r.getExpediente()))
                     .filter(c -> c != null && !"✗".equals(c.gradoEsperado()))
@@ -215,14 +221,34 @@ class EvaluacionReferenciasTest {
 
             totalEsperadosRelevantes += esperados;
             totalAciertosTop10 += aciertos;
+            totalTrampasEsperadas += trampasEscenario;
+            totalTrampasEnRelevantes += trampasEnRelevantes;
 
-            System.out.printf("[Evaluación %s] Aciertos (●●/●) en top 10: %d/%d | Trampas ✗ marcadas relevantes: %d%n",
-                    esc.nombre(), aciertos, esperados, trampasEnRelevantes);
+            for (CasoEvaluado c : esc.casos()) {
+                ResultadoBusqueda res = resultadoPorExp.get(c.licitacion().getExpediente());
+                String obtenido = (res == null)
+                        ? "Excluida/0%"
+                        : String.format("%s (%.1f%%)", res.getEtiquetaRelevancia(), res.getPuntuacionSimilitud());
+                boolean esperabaRelevante = !"✗".equals(c.gradoEsperado());
+                boolean acertado = esperabaRelevante
+                        ? top10.stream().anyMatch(r -> r.getExpediente().equals(c.licitacion().getExpediente()) && r.isRelevante())
+                        : (res == null || !res.isRelevante());
+                System.out.printf("PLACSP-%s | %s (%s) | %s | %s | %s%n",
+                        esc.nombre(), c.idRef(), c.licitacion().getExpediente(), c.gradoEsperado(),
+                        obtenido, acertado ? "OK" : "REVISAR");
+            }
+
+            System.out.printf("[Evaluación %s] Aciertos (●●/●) en top 10: %d/%d | Trampas ✗ marcadas relevantes: %d/%d%n",
+                    esc.nombre(), aciertos, esperados, trampasEnRelevantes, trampasEscenario);
 
             if ("R1".equals(esc.nombre())) {
                 assertTrue(aciertos >= 7, "R1 debe recuperar al menos 7 de las 9 referencias relevantes en top 10");
             }
         }
+
+        System.out.printf("[RESUMEN GLOBAL R1-R5] Relevantes en top 10: %d/%d | Trampas ✗ descartadas: %d/%d%n",
+                totalAciertosTop10, totalEsperadosRelevantes,
+                totalTrampasEsperadas - totalTrampasEnRelevantes, totalTrampasEsperadas);
 
         assertEquals(41, totalCasos, "El conjunto de evaluación debe cubrir exactamente los 41 casos de v1.3");
         assertTrue(totalAciertosTop10 >= Math.ceil(totalEsperadosRelevantes * 0.75),

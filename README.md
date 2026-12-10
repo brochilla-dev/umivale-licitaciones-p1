@@ -2,16 +2,16 @@
 
 Aplicación de escritorio OOP en **Java + JavaFX** desarrollada por el **Equipo 4** (Ignacio, Natanael, Nicolás, Kike, Pouria y Youssef) para el **Reto 3 de UMivale Activa** en la asignatura *Proyecto de Informática I* (Universidad Europea de Valencia, 2026/2027).
 
-## Qué resuelve (Incremento de Sprint 2)
+## Qué resuelve (Incremento de Proyecto I · Entrega Sprint 3)
 
-Permite introducir una descripción libre de un servicio informático y obtener un ranking ordenado de licitaciones comparables sobre una muestra local (`mock.csv`, 20 licitaciones incluyendo casos frontera y formato PLACSP), aplicando las reglas acordadas con UMivale:
+Permite introducir una descripción libre de un servicio (y opcionalmente un Valor Estimado `VE`) para obtener un ranking ordenado y justificado de licitaciones comparables desde archivos CSV locales (`mock.csv` con 20 filas de prueba, `corpus_placsp.csv` con 41 licitaciones públicas de PLACSP o cualquier `.csv` cargado con **Cargar CSV...**), aplicando las reglas acordadas con UMivale (v1.3):
 
-- **Filtro obligatorio por tipo de contrato** (`Servicios`, `Suministros`, `Obras` o `Todos`).
-- **Horizonte temporal configurable desde la interfaz** (por defecto desde `2024`, últimos 3 años; admite fechas `YYYY-MM-DD`, `dd/MM/yyyy` y `YYYY`) sin limitación geográfica.
-- **Lotes independientes:** cada lote se evalúa y muestra enlazado a su expediente.
-- **Cálculo de similitud con pesos orientativos configurables** y diccionario de sinónimos del dominio TI (CAU/SAU, desarrollo, IA, UI/UX, Power BI, ciberseguridad y nube).
-- **Transparencia ante datos faltantes:** los campos ausentes muestran `"Dato no disponible"` sin inventar valores, las licitaciones sin objeto no se puntúan y, a igual parecido, las completas aparecen antes.
-- **Explicación en lenguaje claro:** separa resultados `Relevante` y `Menos parecida` y detalla en la ficha inferior por qué coincide cada licitación.
+- **Filtro obligatorio por tipo de contrato** (`Servicios`, `Suministros`, `Obras` o `Todos`, advirtiendo en `Todos` que no se afirma comparabilidad entre tipos).
+- **Horizonte temporal configurable desde la interfaz** (`Desde 2024 (defecto)`, `Desde 2023`, `Desde 2022` o `Todos los años`; admite fechas `YYYY-MM-DD`, `dd/MM/yyyy` y `YYYY`).
+- **Valor Estimado (`VE`) opcional sin sustituir por `PBL`:** compara rangos `1/3x–3x` y degrada automáticamente desviaciones `>= 10x` (*fuera de orden de magnitud*).
+- **CPV orientativo y multi-CPV:** nunca excluye ni aplica penalización fija por estar fuera de la familia `72`.
+- **Descarte de ruido y falsos positivos de contexto:** ignora registros sin objeto, exige afinidad temática mínima y detecta términos ajenos al ámbito técnico/normativo o clínico de la consulta.
+- **Transparencia ante datos faltantes y trazabilidad:** los campos ausentes muestran `"Dato no disponible"`, se muestra el enlace oficial PLACSP en la ficha y se detalla en lenguaje claro por qué coincide cada licitación.
 
 ## Estructura OOP del proyecto
 
@@ -20,19 +20,21 @@ src/
 ├── main/
 │   ├── java/com/umivale/licitaciones/
 │   │   ├── model/
-│   │   │   ├── Licitacion.java            # Entidad de dominio (lote, fechas ISO/PLACSP, datos faltantes)
+│   │   │   ├── Licitacion.java            # Entidad de dominio (12 cols, PBL vs VE, PLACSP, fechas)
 │   │   │   └── ResultadoBusqueda.java     # Resultado con % similitud, relevancia y explicación
 │   │   ├── service/
-│   │   │   ├── CsvLicitacionLoader.java   # Carga local CSV (compatible con 6 y 10 columnas)
+│   │   │   ├── CsvLicitacionLoader.java   # Carga local desde recurso o archivo externo (6/10/12 cols)
 │   │   │   └── SimilitudService.java      # Motor de filtrado, puntuación, desempate y explicación
 │   │   └── ui/
 │   │       ├── Launcher.java              # Punto de entrada auxiliar para lanzar JavaFX desde IDE
-│   │       └── MainApp.java               # Ventana de escritorio JavaFX (sin lógica de negocio)
+│   │       └── MainApp.java               # Ventana JavaFX (selector CSV, VE opcional, tabla y ficha)
 │   └── resources/data/
-│       └── mock.csv                       # Muestra local de 20 licitaciones TI y casos límite
+│       ├── mock.csv                       # Muestra local de 20 licitaciones (casos frontera y lotes)
+│       └── corpus_placsp.csv              # 41 licitaciones públicas PLACSP (sin etiquetas ni motivos)
 └── test/java/com/umivale/licitaciones/service/
-    ├── CsvLicitacionLoaderTest.java       # Pruebas JUnit 5 de carga CSV, lotes, fechas y errores
-    └── SimilitudServiceTest.java          # Pruebas JUnit 5 de similitud, sinónimos, filtros y horizonte
+    ├── CsvLicitacionLoaderTest.java       # 3 tests JUnit 5 de carga CSV (mock, corpus PLACSP y externo)
+    ├── EvaluacionReferenciasTest.java     # 4 tests JUnit 5 sobre los 41 casos R1–R5 (23/23 top 10, 17/18 trampas)
+    └── SimilitudServiceTest.java          # 11 tests JUnit 5 de similitud, VE, CPV, fechas y trampas
 ```
 
 ## Requisitos y ejecución desde copia limpia
@@ -43,8 +45,7 @@ src/
   java -version
   mvn -version
   ```
-  *(Si `mvn` no se reconoce en Windows, añadir la carpeta `bin` de Maven a la variable de entorno `PATH` y abrir una nueva terminal.)*
-- Clonar el repositorio y ejecutar pruebas unitarias (JUnit 5):
+- Clonar el repositorio y ejecutar las **18 pruebas unitarias** (JUnit 5):
   ```bash
   git clone https://github.com/brochilla-dev/umivale-licitaciones-p1.git
   cd umivale-licitaciones-p1
@@ -56,7 +57,8 @@ src/
   ```
   *(Desde un IDE como IntelliJ o VS Code también puede ejecutarse la clase `com.umivale.licitaciones.ui.Launcher`.)*
 
-## Documentación y evidencias de Sprint 1
+## Documentación de entrega y defensa (Proyecto I)
 
-- [Evidencias de cierre de Sprint 1 (Sesión 11)](docs/EVIDENCIAS_SPRINT1.md): Sprint Goal, Sprint Backlog actualizado, tabla de commits, tabla de pruebas, decisiones, trazas de uso de IA, DoD y guía para Review / Retrospectiva / Sprint 2.
-- [Guía de defensa del código en lenguaje natural (sin IA)](docs/GUIA_DEFENSA_CODIGO_SIN_IA.md): explicación de cada clase, reglas implementadas y guía de cambios rápidos en vivo.
+- [Índice de entrega consolidada y evidencias de Proyecto I](docs/INDICE_ENTREGA_P1.md): checklist de entrega (14/12), métricas con denominador (`23/23` y `17/18`), tabla *Caso / Esperado / Obtenido / Decisión*, aportaciones individuales, trazabilidad IA, limitaciones y continuidad en Proyecto II.
+- [Evidencias de cierre de Sprint 1 (Sesión 11)](docs/EVIDENCIAS_SPRINT1.md): Sprint Goal, Sprint Backlog, commits y evidencias de Sprint 1.
+- [Guía de defensa del código en lenguaje natural (sin IA)](docs/GUIA_DEFENSA_CODIGO_SIN_IA.md): reparto de la defensa de 35 minutos y explicación sencilla de cada clase para todos los integrantes.

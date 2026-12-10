@@ -184,4 +184,33 @@ void horizonteTemporalIncluyeDesde2024YExcluyeAniosAnteriores() {
         );
         assertTrue(desde2023.stream().anyMatch(r -> "EXP-ES-2023".equals(r.getExpediente())));
     }
+
+    @Test
+    void descartaTrampaCarteleriaEnDisenoUi() {
+        Licitacion carteleria = new Licitacion(
+                "CART-01", "Diseño de material informativo y publicitario (carteles, folletos, vinilos)",
+                "Único", "Servicios", "79822500", "Entidad Cultura", "Administración Local",
+                null, 504789.75, null, "01/10/2025", "https://contrataciondelestado.es"
+        );
+        List<ResultadoBusqueda> resultados = service.buscarSimilares(
+                "diseno interfaz ui ux maquetacion html css", "Servicios", 99204.30, "72000000", List.of(carteleria)
+        );
+        assertFalse(resultados.isEmpty());
+        assertFalse(resultados.get(0).isRelevante(), "Cartelería publicitaria no debe marcarse como relevante para UI/UX");
+        assertTrue(resultados.get(0).getExplicacion().contains("Aviso ámbito"));
+    }
+
+    @Test
+    void descartaTrampaBarrerasFrenadoEnCuadrosDeMando() {
+        Licitacion barreras = new Licitacion(
+                "BARR-01", "Modificación de los cuadros de mando de las barreras de frenado",
+                "Único", "Servicios", "34741000", "Ministerio de Defensa", "Administración General",
+                390036.48, 468043.78, null, "08/07/2026", "https://contrataciondelestado.es"
+        );
+        List<ResultadoBusqueda> resultados = service.buscarSimilares(
+                "migracion cuadro mando power bi business intelligence", "Servicios", 896783.08, "72000000", List.of(barreras)
+        );
+        assertFalse(resultados.isEmpty());
+        assertFalse(resultados.get(0).isRelevante(), "Barreras de frenado no debe marcarse como relevante para Power BI");
+    }
 }

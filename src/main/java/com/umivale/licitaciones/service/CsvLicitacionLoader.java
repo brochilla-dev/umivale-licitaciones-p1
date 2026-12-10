@@ -3,25 +3,42 @@ package com.umivale.licitaciones.service;
 import com.umivale.licitaciones.model.Licitacion;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Carga licitaciones de muestra desde un archivo CSV incluido en resources.
+ * Carga licitaciones desde un archivo CSV incluido en resources o desde disco local.
  * Soporta formato de 6 columnas, 10 columnas y 12 columnas (con Valor Estimado y enlace PLACSP).
  */
 public class CsvLicitacionLoader {
 
     public List<Licitacion> cargarDesdeRecurso(String rutaRecurso) {
-        List<Licitacion> licitaciones = new ArrayList<>();
-
         InputStream inputStream = getClass().getResourceAsStream(rutaRecurso);
         if (inputStream == null) {
             throw new IllegalArgumentException("No se encontró el archivo CSV en: " + rutaRecurso);
         }
+        return cargarDesdeStream(inputStream);
+    }
+
+    public List<Licitacion> cargarDesdeArchivo(Path rutaArchivo) {
+        if (rutaArchivo == null || !Files.exists(rutaArchivo)) {
+            throw new IllegalArgumentException("No se encontró el archivo CSV externo: " + rutaArchivo);
+        }
+        try (InputStream inputStream = Files.newInputStream(rutaArchivo)) {
+            return cargarDesdeStream(inputStream);
+        } catch (IOException e) {
+            throw new RuntimeException("Error al abrir el CSV de licitaciones: " + e.getMessage(), e);
+        }
+    }
+
+    private List<Licitacion> cargarDesdeStream(InputStream inputStream) {
+        List<Licitacion> licitaciones = new ArrayList<>();
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
             String linea;

@@ -115,3 +115,31 @@ Si durante la microdefensa el profesor pide modificar una regla rápida, todos l
 5. **Volver a comprobar tras el cambio:**
    - Tests: `mvn test`
    - Arrancar ventana: `mvn javafx:run`
+
+---
+
+## Novedades de Sprint 2 y Sprint 3 (v1.3 · Entrega Final P1)
+
+1. **`Licitacion` (12 columnas):** Incorpora `valorEstimado` (`Double`, **nunca sustituido por `importe`/PBL**) y `enlacePlacsp` (`String`), además de normalizar `"—"`/`"-"` a `"Dato no disponible"`.
+2. **`CsvLicitacionLoader`:** Admite `cargarDesdeRecurso(...)` y `cargarDesdeArchivo(Path)` para 6, 10 y 12 columnas.
+3. **`SimilitudService`:**
+   - Nuevo overload `buscarSimilares(consulta, tipoContrato, veRef, cpvRef, licitaciones)`.
+   - **CPV sin penalización:** Si no coincide el CPV (ej. fuera de `72`), aplica base neutral `0.50` sin excluir ni castigar.
+   - **Regla de VE (`1/3x–3x` / `>= 10x`):** Si `VE` difiere 10 veces o más, se marca `fueraDeOrdenMagnitud`, baja su puntuación (`* 0.45`) y pasa a `Menos parecida`.
+   - **Filtro de contexto ajeno (`evaluarDesajusteAmbito`):** Detecta términos físicos/publicitarios (`carteles`, `alumbrado`, `barreras`, `suscripcion`, etc.) y desajustes clínico vs jurídico o falta de foco normativo/IA.
+4. **`MainApp`:** Permite cambiar en directo entre `mock.csv` (20), `corpus_placsp.csv` (41 casos públicos) o cualquier `.csv` externo (`Cargar CSV...`), introducir `VE (€)` opcional, filtrar por `Tipo` y `Horizonte`, y ver `PBL`, `VE` y `PLACSP` en la ficha.
+
+---
+
+## Guion de la Defensa del 17 de diciembre (35 minutos)
+
+| Bloque | Tiempo | Qué cubrir |
+|---|---|---|
+| **G0 · Comprender** | 3 min | Problema de UMivale, usuarios técnicos y primeras incertidumbres. |
+| **G1 · Definir** | 4 min | Product Goal, alcance P1 (escritorio OOP sin BD/scraping) y adaptación a v1.3. |
+| **G2 · Preparar** | 3 min | Stack Java 17/21 + JavaFX + Maven, arquitectura `model`/`service`/`ui` y alcance P1 vs P2. |
+| **Sprints (1–3)** | 4 min | Evolución: flujo vertical (S1), adaptación VE/CPV/PLACSP (S2), corpus real y reducción de trampas (S3). |
+| **Demostración en vivo** | 7 min | `mvn javafx:run` con `mock.csv` y `corpus_placsp.csv` (búsqueda R1/R2/R5, VE `>= 10x`, `Todos`, datos ausentes). |
+| **Validar y aprender** | 2 min | 18/18 tests JUnit (`23/23` relevantes top 10, `17/18` trampas descartadas), uso crítico de IA y limitación `3.5`. |
+| **Proyecto II** | 2 min | Ingesta Atom/CODICE de PLACSP, BD persistente y análisis de PDFs de pliegos. |
+| **Preguntas** | 10 min | Respuestas individuales de cada integrante (modelo, loader, motor, UI y tests). |

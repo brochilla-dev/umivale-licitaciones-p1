@@ -31,6 +31,18 @@ public class SimilitudService {
     private int anioMinimo = 2024;
     private double umbralRelevancia = 35.0;
 
+    private static final Set<String> TERMINOS_AJENOS_DOMINIO_TI = Set.of(
+            "carteles", "carteleria", "folletos", "vinilos", "publicitario",
+            "alumbrado", "frenado", "barreras", "suscripcion", "gartner"
+    );
+
+    private static final Set<String> TERMINOS_NORMATIVA = Set.of(
+            "cumplimiento", "normativo", "normativa", "reglamento", "gobernanza", "ley", "auditoria"
+    );
+
+    private static final Set<String> TERMINOS_CLINICOS = Set.of(
+            "clinica", "clinico", "clinicos", "medica", "medico", "asistencial", "salud", "historia"
+    );
     private static final Set<String> STOP_WORDS = Set.of(
             "a", "al", "con", "de", "del", "el", "en", "es", "la", "las", "lo", "los",
             "o", "para", "por", "que", "se", "su", "un", "una", "unas", "unos", "y",
@@ -171,6 +183,9 @@ public class SimilitudService {
             return new ResultadoBusqueda(lic, 0.0, false, "Sin coincidencia en el objeto del contrato.");
         }
 
+        String notaAmbito = evaluarDesajusteAmbito(tokensConsulta, tokensObjeto);
+        boolean contextoAjeno = (notaAmbito != null);
+
         double sumaPonderada = scoreObjeto * pesoObjeto;
         double pesoAplicado = pesoObjeto;
 
@@ -234,18 +249,19 @@ public class SimilitudService {
         }
 
         double puntuacionFinal = (pesoAplicado > 0) ? (sumaPonderada / pesoAplicado) * 100.0 : 0.0;
-        if (fueraDeOrdenMagnitud) {
+        if (fueraDeOrdenMagnitud || contextoAjeno) {
             puntuacionFinal *= 0.45;
         }
         puntuacionFinal = Math.round(puntuacionFinal * 10.0) / 10.0;
 
         boolean esRelevante = !fueraDeOrdenMagnitud
+                && !contextoAjeno
                 && puntuacionFinal >= umbralRelevancia
-                && scoreObjeto >= 0.25;
+                && scoreObjeto >= 0.28;
 
         String explicacion = construirExplicacion(
                 lic, scoreObjeto, coincidenciasExactas, coincidenciasSemanticas,
-                tieneCpv, scoreCpv, scoreOrganismo, notaTamano, esRelevante
+                tieneCpv, scoreCpv, scoreOrganismo, notaTamano, notaAmbito, esRelevante
         );
 
         return new ResultadoBusqueda(lic, puntuacionFinal, esRelevante, explicacion);
@@ -299,6 +315,41 @@ public class SimilitudService {
         return 0.45;
     }
 
+    private String evaluarDesajusteAmbito(Set<String> tokensConsulta, Set<String> tokensObjeto) {
+        // 1. Términos físicos, publicitarios o de suscripción ajenos a servicios técnicos TI salvo que se pidan
+        for (String terminoAjeno : TERMINOS_AJENOS_DOMINIO_TI) {
+            if (tokensObjeto.contains(terminoAjeno) && !tokensConsulta.contains(terminoAjeno)) {
+                return "Aviso ámbito: el objeto pertenece a otro contexto (" + terminoAjeno + ").";
+            }
+        }
+
+        // 2. Si la consulta pide ámbito clínico/asistencial y el objeto es explícitamente jurídico/militar
+        boolean consultaClinica = tokensConsulta.stream().anyMatch(TERMINOS_CLINICOS::contains);
+        boolean objetoClinico = tokensObjeto.stream().anyMatch(TERMINOS_CLINICOS::contains);
+        if (consultaClinica && !objetoClinico && (tokensObjeto.contains("juridico") || tokensObjeto.contains("juridica"))) {
+            return "Aviso ámbito: servicio jurídico ajeno al contexto clínico.";
+        }
+
+        // 3. Si la consulta pide cumplimiento/normativa/gobernanza pero el objeto trata solo desarrollo/plan distinto
+        boolean consultaNormativa = tokensConsulta.stream().anyMatch(TERMINOS_NORMATIVA::contains);
+        boolean objetoNormativo = tokensObjeto.stream().anyMatch(t ->
+                TERMINOS_NORMATIVA.contains(t) || "plan".equals(t) || "director".equals(t));
+        if (consultaNormativa && !objetoNormativo) {
+            return "Aviso ámbito: sin foco en cumplimiento normativo o gobernanza.";
+        }
+
+        // 4. Si la consulta exige explícitamente Inteligencia Artificial (IA) pero el objeto trata otra norma/ámbito sin IA
+        boolean consultaIa = tokensConsulta.contains("ia")
+                || (tokensConsulta.contains("inteligencia") && tokensConsulta.contains("artificial"));
+        boolean objetoIa = tokensObjeto.contains("ia")
+                || (tokensObjeto.contains("inteligencia") && tokensObjeto.contains("artificial"));
+        if (consultaIa && !objetoIa) {
+            return "Aviso ámbito: trata otro ámbito técnico/normativo sin foco en IA.";
+        }
+
+        return null;
+    }
+
     private String construirExplicacion(
             Licitacion lic,
             double scoreObjeto,
@@ -308,6 +359,7 @@ public class SimilitudService {
             double scoreCpv,
             double scoreOrganismo,
             String notaTamano,
+            String notaAmbito,
             boolean esRelevante) {
 
         StringBuilder sb = new StringBuilder();
@@ -339,6 +391,9 @@ public class SimilitudService {
 
         if (notaTamano != null) {
             sb.append(notaTamano).append(" ");
+        }
+        if (notaAmbito != null) {
+            sb.append(notaAmbito).append(" ");
         }
 
         if (scoreOrganismo >= 0.9) {

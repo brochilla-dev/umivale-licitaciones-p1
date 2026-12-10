@@ -15,21 +15,28 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
+import java.io.File;
 import java.util.List;
 
 /**
- * Interfaz gráfica de escritorio en JavaFX para el buscador de licitaciones de UMivale (Sprint 2).
+ * Interfaz gráfica de escritorio en JavaFX para el buscador de licitaciones de UMivale (Proyecto I).
  */
 public class MainApp extends Application {
+
+    private static final String FUENTE_MOCK = "Muestra local (mock.csv)";
+    private static final String FUENTE_PLACSP = "Corpus PLACSP público (41 casos)";
 
     private static final String ANIO_2024 = "Desde 2024 (defecto)";
     private static final String ANIO_2023 = "Desde 2023";
     private static final String ANIO_2022 = "Desde 2022";
     private static final String ANIO_TODOS = "Todos los años";
 
+    private final CsvLicitacionLoader csvLoader = new CsvLicitacionLoader();
     private List<Licitacion> baseLicitaciones;
+    private String nombreFuenteActiva = FUENTE_MOCK;
     private final SimilitudService similitudService = new SimilitudService();
     private TableView<ResultadoBusqueda> tablaResultados;
     private TextArea txtDetalle;
@@ -37,11 +44,20 @@ public class MainApp extends Application {
 
     @Override
     public void start(Stage stage) {
-        cargarDatosIniciales();
+        cargarDatosDesdeRecurso("/data/mock.csv", FUENTE_MOCK);
 
-        // Panel superior de búsqueda
-        Label lblTitulo = new Label("Buscador de Licitaciones Comparables · UMivale (Sprint 2)");
+        // Panel superior de búsqueda y origen de datos
+        Label lblTitulo = new Label("Buscador de Licitaciones Comparables · UMivale (Proyecto I)");
         lblTitulo.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+
+        ComboBox<String> cmbFuente = new ComboBox<>();
+        cmbFuente.getItems().addAll(FUENTE_MOCK, FUENTE_PLACSP);
+        cmbFuente.setValue(FUENTE_MOCK);
+
+        Button btnCargarCsv = new Button("Cargar CSV...");
+        HBox barraTitulo = new HBox(10, lblTitulo, new javafx.scene.layout.Region(), new Label("Origen:"), cmbFuente, btnCargarCsv);
+        HBox.setHgrow(barraTitulo.getChildren().get(1), Priority.ALWAYS);
+        barraTitulo.setAlignment(Pos.CENTER_LEFT);
 
         TextField txtConsulta = new TextField();
         txtConsulta.setPromptText("Describe el servicio (ej. soporte a usuarios y puestos de trabajo)...");
@@ -75,7 +91,7 @@ public class MainApp extends Application {
         );
         barraBusqueda.setAlignment(Pos.CENTER_LEFT);
 
-        VBox panelSuperior = new VBox(10, lblTitulo, barraBusqueda);
+        VBox panelSuperior = new VBox(10, barraTitulo, barraBusqueda);
         panelSuperior.setPadding(new Insets(15));
         panelSuperior.setStyle("-fx-background-color: #F4F6F8; -fx-border-color: #D0D7DE; -fx-border-width: 0 0 1 0;");
 
@@ -122,20 +138,50 @@ public class MainApp extends Application {
             lblEstado.setText(mensajeEstadoInicial());
         });
 
+        cmbFuente.setOnAction(e -> {
+            String seleccion = cmbFuente.getValue();
+            if (FUENTE_MOCK.equals(seleccion)) {
+                cargarDatosDesdeRecurso("/data/mock.csv", FUENTE_MOCK);
+            } else if (FUENTE_PLACSP.equals(seleccion)) {
+                cargarDatosDesdeRecurso("/data/corpus_placsp.csv", FUENTE_PLACSP);
+            }
+            tablaResultados.setItems(FXCollections.observableArrayList());
+            txtDetalle.setText("Selecciona una licitación en la tabla para ver por qué se considera comparable.");
+            lblEstado.setText(mensajeEstadoInicial());
+        });
+
+        btnCargarCsv.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Seleccionar archivo CSV de licitaciones");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Archivos CSV (*.csv)", "*.csv"));
+            File archivo = chooser.showOpenDialog(stage);
+            if (archivo != null) {
+                try {
+                    baseLicitaciones = csvLoader.cargarDesdeArchivo(archivo.toPath());
+                    nombreFuenteActiva = archivo.getName();
+                    tablaResultados.setItems(FXCollections.observableArrayList());
+                    txtDetalle.setText("CSV cargado correctamente. Introduce una búsqueda arriba.");
+                    lblEstado.setText(mensajeEstadoInicial());
+                } catch (Exception ex) {
+                    lblEstado.setText("Error cargando CSV externo: " + ex.getMessage());
+                }
+            }
+        });
+
         BorderPane root = new BorderPane();
         root.setTop(panelSuperior);
         root.setCenter(tablaResultados);
         root.setBottom(panelInferior);
 
         Scene scene = new Scene(root, 1280, 700);
-        stage.setTitle("UMivale · Comparador de Licitaciones (P1 - Sprint 2)");
+        stage.setTitle("UMivale · Comparador de Licitaciones (Proyecto I · Entrega)");
         stage.setScene(scene);
         stage.show();
     }
 
     private String mensajeEstadoInicial() {
-        return "Datos cargados: " + baseLicitaciones.size()
-                + " licitaciones disponibles en muestra local (horizonte configurable desde "
+        return "Origen activo: " + nombreFuenteActiva + " (" + baseLicitaciones.size()
+                + " licitaciones · horizonte configurable desde "
                 + similitudService.getAnioMinimo() + ").";
     }
 
@@ -152,13 +198,14 @@ public class MainApp extends Application {
         return 2024;
     }
 
-    private void cargarDatosIniciales() {
-        CsvLicitacionLoader loader = new CsvLicitacionLoader();
+    private void cargarDatosDesdeRecurso(String rutaRecurso, String etiquetaFuente) {
         try {
-            baseLicitaciones = loader.cargarDesdeRecurso("/data/mock.csv");
+            baseLicitaciones = csvLoader.cargarDesdeRecurso(rutaRecurso);
+            nombreFuenteActiva = etiquetaFuente;
         } catch (Exception e) {
             baseLicitaciones = List.of();
-            System.err.println("Error cargando mock.csv: " + e.getMessage());
+            nombreFuenteActiva = etiquetaFuente + " (error)";
+            System.err.println("Error cargando " + rutaRecurso + ": " + e.getMessage());
         }
     }
 

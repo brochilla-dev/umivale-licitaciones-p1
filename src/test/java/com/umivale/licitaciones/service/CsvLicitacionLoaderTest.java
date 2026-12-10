@@ -3,6 +3,9 @@ package com.umivale.licitaciones.service;
 import com.umivale.licitaciones.model.Licitacion;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -56,5 +59,25 @@ class CsvLicitacionLoaderTest {
                 () -> loader.cargarDesdeRecurso("/data/no_existe.csv")
         );
         assertTrue(ex.getMessage().contains("No se encontró el archivo CSV"));
+    }
+
+    @Test
+    void cargarCorpusPlacspYDesdeArchivoExterno() throws IOException {
+        List<Licitacion> corpus = loader.cargarDesdeRecurso("/data/corpus_placsp.csv");
+        assertEquals(41, corpus.size(), "El corpus PLACSP público debe contener los 41 casos de v1.3");
+        assertTrue(corpus.stream().allMatch(l -> l.getEnlacePlacsp().startsWith("https://contrataciondelestado.es")));
+
+        Path tempCsv = Files.createTempFile("umivale-test-", ".csv");
+        try {
+            Files.writeString(tempCsv,
+                    "expediente;objeto;lote;tipoContrato;cpv;organismo;tipoOrganismo;importe;duracionMeses;fechaPublicacion;valorEstimado;enlacePlacsp\n"
+                            + "EXT-001;Soporte CAU externo;Único;Servicios;72611000;Mutua Test;Mutua;100000;12;2026-01-15;200000;https://contrataciondelestado.es\n");
+            List<Licitacion> cargadas = loader.cargarDesdeArchivo(tempCsv);
+            assertEquals(1, cargadas.size());
+            assertEquals("EXT-001", cargadas.get(0).getExpediente());
+            assertEquals(200000.0, cargadas.get(0).getValorEstimado());
+        } finally {
+            Files.deleteIfExists(tempCsv);
+        }
     }
 }
